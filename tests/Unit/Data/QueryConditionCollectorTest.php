@@ -349,4 +349,50 @@ class QueryConditionCollectorTest extends TestCase
         $this->assertEquals(18, $bindings[1]);
         $this->assertEquals(10, $bindings[2]);
     }
+
+    // ==================== Binding order follows the placeholders ====================
+
+    public function testBindingBeforeHavingConditionLandsAfterAllWhereBindings(): void
+    {
+        $this->collector->addBinding('H1');
+        $this->collector->addHavingCondition('COUNT(*) > ?');
+        $this->collector->addBinding('W1');
+        $this->collector->addWhereCondition('a = ?');
+        $this->collector->addBinding('W2');
+        $this->collector->addWhereCondition('b = ?');
+
+        $this->assertSame(['W1', 'W2', 'H1'], $this->collector->bindings());
+    }
+
+    public function testBindingBeforeExistsConditionBelongsToWhere(): void
+    {
+        $this->collector->addBinding('H1');
+        $this->collector->addHavingCondition('COUNT(*) > ?');
+        $this->collector->addBinding('W1');
+        $this->collector->addExistsCondition('EXISTS', new \JardisSupport\DbQuery\DbQuery());
+
+        $this->assertSame(['W1', 'H1'], $this->collector->bindings());
+    }
+
+    public function testBindingWithoutFollowingConditionStaysAtTheEnd(): void
+    {
+        $this->collector->addBinding('W1');
+        $this->collector->addWhereCondition('a = ?');
+        $this->collector->addBinding('H1');
+        $this->collector->addHavingCondition('COUNT(*) > ?');
+        $this->collector->addBinding('LOOSE');
+
+        $this->assertSame(['W1', 'H1', 'LOOSE'], $this->collector->bindings());
+    }
+
+    public function testBetweenKeepsItsTwoBindingsTogether(): void
+    {
+        $this->collector->addBinding(1);
+        $this->collector->addBinding(9);
+        $this->collector->addHavingCondition('COUNT(*) BETWEEN ? AND ?');
+        $this->collector->addBinding('W1');
+        $this->collector->addWhereCondition('a = ?');
+
+        $this->assertSame(['W1', 1, 9], $this->collector->bindings());
+    }
 }

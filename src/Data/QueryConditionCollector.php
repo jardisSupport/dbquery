@@ -16,6 +16,15 @@ use JardisSupport\Contract\DbQuery\DbUpdateBuilderInterface;
  *
  * This class maintains chronological order of all conditions regardless of type
  * (standard, JSON, etc.) and manages parameter bindings centrally.
+ *
+ * Binding order: `bindings()` returns the bindings in the order of the `?` in the generated SQL -
+ * all WHERE bindings, then all HAVING bindings - independent of the order in which the conditions
+ * were called (HAVING before or between WHERE conditions is allowed).
+ *
+ * Invariant for callers: `addBinding()` is called BEFORE the `add*Condition()` of the condition the
+ * binding belongs to. The binding waits in a buffer until that call takes it over into the WHERE list
+ * (`addWhereCondition()`, `addExistsCondition()`) or the HAVING list (`addHavingCondition()`). A binding
+ * without a following condition stays behind all others.
  */
 class QueryConditionCollector
 {
@@ -35,8 +44,14 @@ class QueryConditionCollector
      */
     private array $havingConditions = [];
 
-    /** @var array<int, mixed> Parameter bindings for prepared statements (indexed array) */
-    private array $bindings = [];
+    /** @var array<int, mixed> Bindings of the WHERE conditions, in call order */
+    private array $whereBindings = [];
+
+    /** @var array<int, mixed> Bindings of the HAVING conditions, in call order */
+    private array $havingBindings = [];
+
+    /** @var array<int, mixed> Bindings added, waiting for the condition they belong to */
+    private array $pendingBindings = [];
 
     /**
      * Generates a positional parameter placeholder
@@ -67,6 +82,7 @@ class QueryConditionCollector
         }
 
         $this->whereConditions[] = $condition;
+        $this->takeOverPendingBindings($this->whereBindings);
     }
 
     /**
@@ -98,6 +114,7 @@ class QueryConditionCollector
         }
 
         $this->havingConditions[] = $condition;
+        $this->takeOverPendingBindings($this->havingBindings);
     }
 
     /**
@@ -134,6 +151,7 @@ class QueryConditionCollector
             'container' => $query,
             'closeBracket' => $closeBracket
         ];
+        $this->takeOverPendingBindings($this->whereBindings);
     }
 
     // ==================== Bindings ====================
@@ -141,24 +159,39 @@ class QueryConditionCollector
     /**
      * Adds a binding for a parameter
      *
-     * Bei positional parameters wird der Wert einfach ans Array angehängt.
-     * Die Reihenfolge der Bindings entspricht der Reihenfolge der ? im SQL.
+     * The binding waits until the condition it belongs to is added (`add*Condition()` follows).
+     * The order of `bindings()` is the order of the ? in the SQL.
      *
      * @param mixed $value The value to bind
      * @return void
      */
     public function addBinding(mixed $value): void
     {
-        $this->bindings[] = $value;
+        $this->pendingBindings[] = $value;
     }
 
     /**
-     * Returns all collected bindings
+     * Returns all collected bindings in the order of the placeholders: WHERE, HAVING, then loose ones
      *
      * @return array<int, mixed> Indexed array of binding values
      */
     public function bindings(): array
     {
-        return $this->bindings;
+        return array_merge($this->whereBindings, $this->havingBindings, $this->pendingBindings);
+    }
+
+    /**
+     * Moves the waiting bindings to the end of the given list
+     *
+     * @param array<int, mixed> $target WHERE or HAVING binding list
+     */
+    private function takeOverPendingBindings(array &$target): void
+    {
+        if ($this->pendingBindings === []) {
+            return;
+        }
+
+        $target = array_merge($target, $this->pendingBindings);
+        $this->pendingBindings = [];
     }
 }
