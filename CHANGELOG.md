@@ -4,6 +4,12 @@ All notable changes to `jardissupport/dbquery` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning follows [SemVer](https://semver.org/).
 
+## [1.4.2] - 2026-11-29
+
+### Fixed
+
+- **The bindings of a SELECT follow the placeholders of its SQL when `having()`/`havingJson()` is called before or between `where()` conditions.** `bindings()` used to list the values in call order while the SQL puts every WHERE placeholder before every HAVING placeholder, so a `having()` call ahead of a `where()` call swapped the values (a WHERE subquery or EXISTS landed in the HAVING and the other way round, also inside `INSERT ... SELECT`). `QueryConditionCollector` now keeps the WHERE and the HAVING bindings apart; `bindings()` returns WHERE, then HAVING. No API change: no new public method, no changed signature.
+
 ## [1.4.1] - 2026-11-25
 
 ### Changed
